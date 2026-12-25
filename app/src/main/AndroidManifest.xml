@@ -10,7 +10,7 @@
     </queries>
 
     <application
-        android:testOnly="true"
+        android:testOnly="false"
         android:label="Bloqueador"
         android:theme="@android:style/Theme.DeviceDefault">
 
