@@ -16,14 +16,16 @@ import android.widget.Toast
 
 class MainActivity : Activity() {
 
-    private val chromePkg = "com.android.chrome"
+    companion object {
+        const val CHROME_PKG = "com.android.chrome"
 
-    private val redesSociales = listOf(
-        "com.instagram.android",
-        "com.zhiliaoapp.musically", // TikTok
-        "com.twitter.android",      // X
-        "com.facebook.katana"
-    )
+        val REDES_SOCIALES = listOf(
+            "com.instagram.android",
+            "com.zhiliaoapp.musically", // TikTok
+            "com.twitter.android",      // X
+            "com.facebook.katana"
+        )
+    }
 
     private val urlsBloqueadasChrome = """
         ["instagram.com", "tiktok.com", "x.com", "twitter.com", "facebook.com"]
@@ -68,27 +70,32 @@ class MainActivity : Activity() {
         }
 
         // 1. Ocultar redes sociales
-        redesSociales.forEach { ocultarPaquete(it) }
+        REDES_SOCIALES.forEach { ocultarPaquete(it) }
 
-        // 2. Detectar y ocultar TODOS los navegadores excepto Chrome
-        val intentWeb = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"))
+        // 2. Detectar y ocultar TODOS los navegadores excepto Chrome (corregido)
+        val intentWeb = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
         val navegadores = packageManager.queryIntentActivities(intentWeb, PackageManager.MATCH_ALL)
         navegadores.map { it.activityInfo.packageName }
             .distinct()
-            .filter { it != chromePkg }
+            .filter { it != CHROME_PKG && it != packageName && it != "android" }
             .forEach { ocultarPaquete(it) }
 
-        // Por si el navegador de Xiaomi no respondió al intent
         ocultarPaquete("com.mi.globalbrowser")
         ocultarPaquete("com.android.browser")
 
         // 3. Aplicar lista negra de URLs a Chrome y dejarlo oculto inicialmente
         aplicarRestriccionesChrome()
-        dpm.setApplicationHidden(admin, chromePkg, true)
+        dpm.setApplicationHidden(admin, CHROME_PKG, true)
 
-        // 4. Proteger esta app y bloquear Modo Seguro
+        // 4. Proteger esta app, bloquear Modo Seguro y activar el vigilante
         dpm.setUninstallBlocked(admin, packageName, true)
         dpm.addUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
+        getSharedPreferences("bloqueo_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("bloqueo_activo", true)
+            .apply()
 
         actualizarTextoBotonChrome()
         Toast.makeText(this, "Bloqueo permanente activado.", Toast.LENGTH_LONG).show()
@@ -100,14 +107,13 @@ class MainActivity : Activity() {
             return
         }
 
-        val estaOculto = dpm.isApplicationHidden(admin, chromePkg)
+        val estaOculto = dpm.isApplicationHidden(admin, CHROME_PKG)
         if (estaOculto) {
-            // Reaplicamos el bloqueo de URLs antes de mostrarlo
             aplicarRestriccionesChrome()
-            dpm.setApplicationHidden(admin, chromePkg, false)
+            dpm.setApplicationHidden(admin, CHROME_PKG, false)
             Toast.makeText(this, "Chrome habilitado (URLs bloqueadas)", Toast.LENGTH_SHORT).show()
         } else {
-            dpm.setApplicationHidden(admin, chromePkg, true)
+            dpm.setApplicationHidden(admin, CHROME_PKG, true)
             Toast.makeText(this, "Chrome inhabilitado", Toast.LENGTH_SHORT).show()
         }
         actualizarTextoBotonChrome()
@@ -117,7 +123,7 @@ class MainActivity : Activity() {
         val restricciones = Bundle().apply {
             putString("URLBlocklist", urlsBloqueadasChrome)
         }
-        dpm.setApplicationRestrictions(admin, chromePkg, restricciones)
+        dpm.setApplicationRestrictions(admin, CHROME_PKG, restricciones)
     }
 
     private fun ocultarPaquete(pkg: String) {
@@ -132,7 +138,7 @@ class MainActivity : Activity() {
             return
         }
         val estaOculto = try {
-            dpm.isApplicationHidden(admin, chromePkg)
+            dpm.isApplicationHidden(admin, CHROME_PKG)
         } catch (_: Exception) {
             false
         }
