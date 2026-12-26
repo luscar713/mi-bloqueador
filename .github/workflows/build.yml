@@ -23,13 +23,12 @@ jobs:
 
       - name: Restaurar firma fija
         run: |
-          mkdir -p ~/.android
-          echo "${{ secrets.FIRMA_BLOQUEADOR }}" | tr -d '\r\n ' | base64 -d > ~/.android/debug.keystore
-          ls -lh ~/.android/debug.keystore
+          echo "${{ secrets.FIRMA_BLOQUEADOR }}" | tr -d '\r\n ' | base64 -d > app/debug.keystore
+          ls -lh app/debug.keystore
 
       - name: Compilar APK
         run: gradle assembleDebug
-        
+
       - name: Comprobar firma del APK
         run: $(find $ANDROID_HOME/build-tools -name apksigner | sort -V | tail -n 1) verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep SHA-256
 
