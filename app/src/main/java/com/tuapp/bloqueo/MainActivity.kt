@@ -131,6 +131,11 @@ class MainActivity : Activity() {
         dpm.setApplicationHidden(admin, CHROME_PKG, true)
 
         // 4. Proteger app, bloquear Modo Seguro, bloquear cambio de hora y activar vigilante
+        // Permitir instalar actualizaciones futuras de nuestra propia app
+        dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)
+        }
         dpm.setUninstallBlocked(admin, packageName, true)
         dpm.addUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
         dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
