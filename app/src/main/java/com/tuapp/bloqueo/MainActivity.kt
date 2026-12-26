@@ -1,6 +1,8 @@
 package com.tuapp.bloqueo
 
 import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -8,6 +10,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.UserManager
 import android.view.Gravity
 import android.widget.Button
@@ -18,13 +22,36 @@ class MainActivity : Activity() {
 
     companion object {
         const val CHROME_PKG = "com.android.chrome"
+        const val DURACION_USO_MS = 60_000L       // 1 minuto de uso
+        const val DURACION_COOLDOWN_MS = 60_000L  // 1 minuto de bloqueo
 
         val REDES_SOCIALES = listOf(
+            // Redes sociales
             "com.instagram.android",
-            "com.zhiliaoapp.musically", // TikTok
-            "com.twitter.android",      // X
+            "com.zhiliaoapp.musically",           // TikTok
+            "com.twitter.android",                // X
             "com.facebook.katana",
-            "com.reddit.frontpage"      // App de Reddit
+            "com.reddit.frontpage",               // Reddit
+            "com.google.android.youtube",         // YouTube
+
+            // Apps de Xiaomi y sistema pedidas
+            "com.google.android.googlequicksearchbox", // App de Google (buscador y Discover)
+            "com.xiaomi.midrop",                  // ShareMe
+            "com.google.android.apps.googleassistant", // Asistente Google
+            "com.miui.voiceassist",               // Asistente Mi
+            "com.xiaomi.mipicks",                 // Mi Picks / GetApps
+            "com.miui.videoplayer",               // Mi Video
+            "com.miui.player",                    // Música
+            "com.mi.globalbrowser",               // Navegador Mi
+            "com.android.browser",                // Navegador AOSP/Mi
+            "com.miui.notes",                     // Notas
+            "com.miui.fm",                        // Radio FM
+            "com.miui.miservice",                 // Servicios y comentarios
+            "com.android.thememanager",           // Temas
+            "com.miui.gallery",                   // Galería
+            "com.google.android.apps.walletnfcrel", // Google Wallet
+            "com.mipay.wallet",                   // Mi Wallet
+            "com.mipay.wallet.in"
         )
     }
 
@@ -35,6 +62,14 @@ class MainActivity : Activity() {
     private lateinit var dpm: DevicePolicyManager
     private lateinit var admin: ComponentName
     private lateinit var btnChrome: Button
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val refresco = object : Runnable {
+        override fun run() {
+            actualizarTextoBotonChrome()
+            handler.postDelayed(this, 1000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,19 +84,27 @@ class MainActivity : Activity() {
         }
 
         val btnBloquear = Button(this).apply {
-            text = "BLOQUEAR REDES Y OTROS NAVEGADORES"
+            text = "BLOQUEAR APPS Y ACTIVAR PROTECCIÓN"
             setOnClickListener { aplicarBloqueoPermanente() }
         }
 
         btnChrome = Button(this).apply {
-            setOnClickListener { alternarChrome() }
+            setOnClickListener { activarChromeConTemporizador() }
         }
 
         layout.addView(btnBloquear)
         layout.addView(btnChrome)
         setContentView(layout)
+    }
 
-        actualizarTextoBotonChrome()
+    override fun onResume() {
+        super.onResume()
+        handler.post(refresco)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(refresco)
     }
 
     private fun aplicarBloqueoPermanente() {
@@ -70,10 +113,10 @@ class MainActivity : Activity() {
             return
         }
 
-        // 1. Ocultar redes sociales
+        // 1. Ocultar todas las apps de la lista
         REDES_SOCIALES.forEach { ocultarPaquete(it) }
 
-        // 2. Detectar y ocultar TODOS los navegadores excepto Chrome (corregido)
+        // 2. Detectar y ocultar cualquier otro navegador instalado excepto Chrome
         val intentWeb = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
         }
@@ -83,16 +126,14 @@ class MainActivity : Activity() {
             .filter { it != CHROME_PKG && it != packageName && it != "android" }
             .forEach { ocultarPaquete(it) }
 
-        ocultarPaquete("com.mi.globalbrowser")
-        ocultarPaquete("com.android.browser")
-
         // 3. Aplicar lista negra de URLs a Chrome y dejarlo oculto inicialmente
         aplicarRestriccionesChrome()
         dpm.setApplicationHidden(admin, CHROME_PKG, true)
 
-        // 4. Proteger esta app, bloquear Modo Seguro y activar el vigilante
+        // 4. Proteger app, bloquear Modo Seguro, bloquear cambio de hora y activar vigilante
         dpm.setUninstallBlocked(admin, packageName, true)
         dpm.addUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
+        dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
         getSharedPreferences("bloqueo_prefs", Context.MODE_PRIVATE)
             .edit()
             .putBoolean("bloqueo_activo", true)
@@ -102,22 +143,56 @@ class MainActivity : Activity() {
         Toast.makeText(this, "Bloqueo permanente activado.", Toast.LENGTH_LONG).show()
     }
 
-    private fun alternarChrome() {
+    private fun activarChromeConTemporizador() {
         if (!dpm.isDeviceOwnerApp(packageName)) {
             Toast.makeText(this, "Falta activar Device Owner por ADB", Toast.LENGTH_LONG).show()
             return
         }
 
-        val estaOculto = dpm.isApplicationHidden(admin, CHROME_PKG)
-        if (estaOculto) {
-            aplicarRestriccionesChrome()
-            dpm.setApplicationHidden(admin, CHROME_PKG, false)
-            Toast.makeText(this, "Chrome habilitado (URLs bloqueadas)", Toast.LENGTH_SHORT).show()
-        } else {
-            dpm.setApplicationHidden(admin, CHROME_PKG, true)
-            Toast.makeText(this, "Chrome inhabilitado", Toast.LENGTH_SHORT).show()
+        val prefs = getSharedPreferences("bloqueo_prefs", Context.MODE_PRIVATE)
+        val ahora = System.currentTimeMillis()
+        val usoHasta = prefs.getLong("chrome_uso_hasta", 0L)
+        val cooldownHasta = prefs.getLong("chrome_cooldown_hasta", 0L)
+
+        // Si ya está en uso, avisar del tiempo restante
+        if (ahora < usoHasta) {
+            val segs = (usoHasta - ahora) / 1000 + 1
+            Toast.makeText(this, "Chrome ya está activo (${segs}s restantes)", Toast.LENGTH_SHORT).show()
+            return
         }
+
+        // Si está en cooldown, impedir abrirlo
+        if (ahora < cooldownHasta) {
+            val segs = (cooldownHasta - ahora) / 1000 + 1
+            Toast.makeText(this, "Espera ${segs}s para volver a usar Chrome", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        // Habilitar Chrome durante 1 minuto
+        aplicarRestriccionesChrome()
+        dpm.setApplicationHidden(admin, CHROME_PKG, false)
+
+        val finUso = ahora + DURACION_USO_MS
+        prefs.edit()
+            .putLong("chrome_uso_hasta", finUso)
+            .putLong("chrome_cooldown_hasta", 0L)
+            .apply()
+
+        programarCierreChrome(finUso)
         actualizarTextoBotonChrome()
+        Toast.makeText(this, "Chrome habilitado durante 1 minuto", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun programarCierreChrome(momentoMs: Long) {
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(this, ChromeTimerReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            this,
+            1001,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, momentoMs, pendingIntent)
     }
 
     private fun aplicarRestriccionesChrome() {
@@ -138,11 +213,24 @@ class MainActivity : Activity() {
             btnChrome.text = "CHROME (Activa Device Owner primero)"
             return
         }
-        val estaOculto = try {
-            dpm.isApplicationHidden(admin, CHROME_PKG)
-        } catch (_: Exception) {
-            false
+
+        val prefs = getSharedPreferences("bloqueo_prefs", Context.MODE_PRIVATE)
+        val ahora = System.currentTimeMillis()
+        val usoHasta = prefs.getLong("chrome_uso_hasta", 0L)
+        val cooldownHasta = prefs.getLong("chrome_cooldown_hasta", 0L)
+
+        when {
+            ahora < usoHasta -> {
+                val segs = (usoHasta - ahora) / 1000 + 1
+                btnChrome.text = "CHROME ACTIVO (${segs}s restantes)"
+            }
+            ahora < cooldownHasta -> {
+                val segs = (cooldownHasta - ahora) / 1000 + 1
+                btnChrome.text = "CHROME BLOQUEADO (espera ${segs}s)"
+            }
+            else -> {
+                btnChrome.text = "HABILITAR CHROME (1 MIN)"
+            }
         }
-        btnChrome.text = if (estaOculto) "HABILITAR CHROME" else "INHABILITAR CHROME"
     }
 }
