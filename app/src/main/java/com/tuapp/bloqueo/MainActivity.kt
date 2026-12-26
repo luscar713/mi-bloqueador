@@ -23,7 +23,8 @@ class MainActivity : Activity() {
             "com.instagram.android",
             "com.zhiliaoapp.musically", // TikTok
             "com.twitter.android",      // X
-            "com.facebook.katana"
+            "com.facebook.katana",
+            "com.reddit.frontpage"      // App de Reddit
         )
     }
 
