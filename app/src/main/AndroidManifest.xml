@@ -47,5 +47,13 @@
         <receiver
             android:name=".ChromeTimerReceiver"
             android:exported="false" />
+        
+        <receiver
+            android:name=".DesactivarReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tuapp.bloqueo.DESACTIVAR" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
