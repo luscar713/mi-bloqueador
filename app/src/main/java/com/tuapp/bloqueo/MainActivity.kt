@@ -84,7 +84,7 @@ class MainActivity : Activity() {
         }
 
         val btnBloquear = Button(this).apply {
-            text = "BLOQUEAR APPS / ACTIVAR PROTECCIÓN"
+            text = "BLOQUEAR APPS Y ACTIVAR PROTECCIÓN"
             setOnClickListener { aplicarBloqueoPermanente() }
         }
 
